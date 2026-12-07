@@ -1,0 +1,1142 @@
+```html
+<!DOCTYPE html>
+<html lang="cs" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="theme-color" content="#0f172a">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <title>Detektorář Pro | Terénní evidence</title>
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'system-ui', 'sans-serif'],
+                    },
+                    colors: {
+                        slate: {
+                            850: '#152033',
+                            900: '#0f172a',
+                            950: '#090d16',
+                        },
+                        amber: {
+                            450: '#f59e0b',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <!-- Google Fonts: Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+    <!-- Leaflet CSS & JS pro interaktivní mapy -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+
+    <!-- Phosphor Icons pro přehledné terénní ikony -->
+    <script src="https://unpkg.com/@phosphor-icons/web"></script>
+
+    <style>
+        /* Zakázání nechtěného přetahování stránky na mobilu a plynulé scrollování */
+        html, body {
+            overscroll-behavior-y: contain;
+            -webkit-tap-highlight-color: transparent;
+            user-select: none;
+        }
+        input, textarea, select {
+            user-select: auto;
+        }
+        /* Úprava Leaflet ovládacích prvků pro tmavý režim a ovládání palcem */
+        .leaflet-container {
+            background-color: #0f172a !important;
+            font-family: 'Inter', sans-serif !important;
+        }
+        .leaflet-control-layers {
+            background-color: rgba(15, 23, 42, 0.92) !important;
+            color: #f8fafc !important;
+            border: 1px solid #334155 !important;
+            border-radius: 12px !important;
+            padding: 6px !important;
+            backdrop-filter: blur(8px);
+        }
+        .leaflet-control-layers-expanded {
+            padding: 10px 14px !important;
+            font-size: 14px !important;
+        }
+        .leaflet-popup-content-wrapper, .leaflet-popup-tip {
+            background-color: #1e293b !important;
+            color: #f8fafc !important;
+            border: 1px solid #334155;
+            border-radius: 12px !important;
+        }
+        /* Vlastní scrollbar pro čistý vzhled */
+        ::-webkit-scrollbar {
+            width: 4px;
+            height: 4px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #0f172a;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #334155;
+            border-radius: 4px;
+        }
+    </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col pb-24 antialiased">
+
+    <!-- Horní kompaktní lišta -->
+    <header class="sticky top-0 z-30 bg-slate-900/95 backdrop-blur-md border-b border-slate-800 px-4 py-3 flex items-center justify-between shadow-lg">
+        <div class="flex items-center gap-2.5">
+            <div class="w-9 h-9 rounded-xl bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-400">
+                <i class="ph-bold ph-compass text-xl"></i>
+            </div>
+            <div>
+                <h1 class="text-base font-extrabold tracking-tight text-white leading-none">Detektorář <span class="text-amber-400">Pro</span></h1>
+                <p id="header-gps-status" class="text-[11px] text-slate-400 mt-1 flex items-center gap-1">
+                    <span class="w-2 h-2 rounded-full bg-amber-500 animate-pulse inline-block"></span>
+                    <span>Vyhledávám GPS...</span>
+                </p>
+            </div>
+        </div>
+        <div class="flex items-center gap-2">
+            <span id="finds-counter-badge" class="bg-slate-800 border border-slate-700 text-amber-400 text-xs font-bold px-2.5 py-1 rounded-full">
+                0 nálezů
+            </span>
+        </div>
+    </header>
+
+    <!-- Notifikační toast (místo alert) -->
+    <div id="toast-container" class="fixed top-16 left-4 right-4 z-50 pointer-events-none flex flex-col gap-2"></div>
+
+    <!-- HLAVNÍ OBSAHOVÉ SEKCE -->
+    <main class="flex-1 w-full max-w-lg mx-auto p-4">
+
+        <!-- 1. SEKCE: PŘIDAT NÁLEZ (Výchozí terénní obrazovka) -->
+        <section id="tab-add" class="space-y-4">
+            
+            <!-- GPS Karta s rychlou akcí -->
+            <div class="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 shadow-md">
+                <div class="flex items-center justify-between gap-2">
+                    <div class="flex-1 min-w-0">
+                        <div class="flex items-center gap-1.5 text-xs font-semibold text-slate-400 uppercase tracking-wider">
+                            <i class="ph-fill ph-map-pin text-amber-400"></i> Aktuální pozice (WGS84)
+                        </div>
+                        <div id="gps-coords-display" class="text-sm font-mono font-bold text-white mt-1 truncate">
+                            Načítám souřadnice...
+                        </div>
+                        <div id="gps-accuracy-display" class="text-xs text-slate-400 mt-0.5">
+                            Přesnost: -- m
+                        </div>
+                    </div>
+                    <button type="button" id="btn-refresh-gps" class="shrink-0 bg-slate-800 hover:bg-slate-700 active:scale-95 transition border border-slate-700 text-amber-400 rounded-xl p-3.5 flex flex-col items-center justify-center min-w-[68px]" title="Obnovit GPS">
+                        <i id="icon-refresh-gps" class="ph-bold ph-crosshair text-2xl"></i>
+                        <span class="text-[10px] font-bold mt-1">GPS</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Formulář nového nálezu -->
+            <form id="find-form" class="space-y-4">
+                
+                <!-- Fotografie nálezu (Velké tlačítko pro foťák v terénu) -->
+                <div class="bg-slate-900 border border-slate-800 rounded-2xl p-3.5">
+                    <label class="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">
+                        Fotografie nálezu (in situ / detail)
+                    </label>
+                    <input type="file" id="find-photo-input" accept="image/*" capture="environment" class="hidden">
+                    
+                    <div id="photo-upload-placeholder" onclick="document.getElementById('find-photo-input').click()" class="border-2 border-dashed border-slate-700 hover:border-amber-500/60 active:bg-slate-850 rounded-xl p-5 flex flex-col items-center justify-center cursor-pointer transition">
+                        <div class="w-12 h-12 rounded-full bg-amber-500/15 text-amber-400 flex items-center justify-center mb-2">
+                            <i class="ph-bold ph-camera text-2xl"></i>
+                        </div>
+                        <span class="text-sm font-bold text-slate-200">Vyfotit nebo vybrat snímek</span>
+                        <span class="text-xs text-slate-400 mt-0.5">Automatická komprese pro úsporu místa</span>
+                    </div>
+
+                    <div id="photo-preview-container" class="hidden relative rounded-xl overflow-hidden border border-slate-700">
+                        <img id="photo-preview-img" src="" alt="Náhled nálezu" class="w-full h-48 object-cover bg-slate-950">
+                        <div class="absolute bottom-2 right-2 flex gap-2">
+                            <button type="button" onclick="document.getElementById('find-photo-input').click()" class="bg-slate-900/90 text-white px-3 py-2 rounded-lg text-xs font-bold border border-slate-700 flex items-center gap-1.5 shadow-lg">
+                                <i class="ph-bold ph-camera-rotate"></i> Přefotit
+                            </button>
+                            <button type="button" id="btn-remove-photo" class="bg-red-950/90 text-red-300 px-3 py-2 rounded-lg text-xs font-bold border border-red-800/60 flex items-center gap-1 shadow-lg">
+                                <i class="ph-bold ph-trash"></i>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Název / Popis nálezu -->
+                <div class="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 space-y-3">
+                    <div>
+                        <label for="find-title" class="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1.5">
+                            Název / Stručný popis *
+                        </label>
+                        <input type="text" id="find-title" required placeholder="Např. Pražský groš, přezka, knoflík..." class="w-full bg-slate-950 border border-slate-700 focus:border-amber-500 focus:ring-1 focus:ring-amber-500 rounded-xl px-3.5 py-3 text-base text-white placeholder-slate-500 outline-none">
+                    </div>
+
+                    <!-- Kategorie / Materiál -->
+                    <div>
+                        <label for="find-category" class="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1.5">
+                            Kategorie / Materiál
+                        </label>
+                        <select id="find-category" class="w-full bg-slate-950 border border-slate-700 focus:border-amber-500 rounded-xl px-3.5 py-3 text-base text-white outline-none">
+                            <option value="Mince - Stříbro (Ag)">🪙 Mince - Stříbro (Ag)</option>
+                            <option value="Mince - Měď / Bronz">🪙 Mince - Měď / Bronz</option>
+                            <option value="Mince - Zlato (Au)">👑 Mince - Zlato (Au)</option>
+                            <option value="Šperk / Oděvní součást">💍 Šperk / Oděvní součást</option>
+                            <option value="Artefakt - Bronz / Měď">🏺 Artefakt - Bronz / Měď</option>
+                            <option value="Artefakt - Železo (Fe)">⚔️ Artefakt - Železo (Fe)</option>
+                            <option value="Olovo / Plomba / Projektil">🔘 Olovo / Plomba / Projektil</option>
+                            <option value="Militárie / Odznak">🎖️ Militárie / Odznak</option>
+                            <option value="Jiné / Neurčeno">❓ Jiné / Neurčeno</option>
+                        </select>
+                    </div>
+
+                    <!-- Target ID (VDI) a Hloubka vedle sebe -->
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <label for="find-tid" class="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1.5">
+                                Target ID (VDI)
+                            </label>
+                            <input type="number" id="find-tid" inputmode="numeric" placeholder="Např. 68" class="w-full bg-slate-950 border border-slate-700 focus:border-amber-500 rounded-xl px-3.5 py-3 text-base font-mono text-amber-400 font-bold placeholder-slate-600 outline-none">
+                        </div>
+                        <div>
+                            <label for="find-depth" class="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1.5">
+                                Hloubka (cm)
+                            </label>
+                            <input type="number" id="find-depth" inputmode="numeric" min="0" max="300" placeholder="Např. 15" class="w-full bg-slate-950 border border-slate-700 focus:border-amber-500 rounded-xl px-3.5 py-3 text-base font-mono text-white placeholder-slate-600 outline-none">
+                        </div>
+                    </div>
+
+                    <!-- Poznámka pro terénní kontext / AMČR -->
+                    <div>
+                        <label for="find-note" class="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1.5">
+                            Terénní poznámka (okolnosti, stav, typ půdy)
+                        </label>
+                        <textarea id="find-note" rows="2" placeholder="Např. Ornice na svahu, poblíž úvozové cesty, zachovalý reliéf..." class="w-full bg-slate-950 border border-slate-700 focus:border-amber-500 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-slate-500 outline-none"></textarea>
+                    </div>
+                </div>
+
+                <!-- Velké potvrzovací tlačítko pro palec -->
+                <button type="submit" id="btn-save-find" class="w-full bg-amber-500 hover:bg-amber-400 active:scale-[0.98] transition text-slate-950 font-extrabold text-lg py-4 rounded-2xl shadow-lg shadow-amber-500/20 flex items-center justify-center gap-2">
+                    <i class="ph-bold ph-floppy-disk text-2xl"></i>
+                    <span>ULOŽIT NÁLEZ DO TERÉNNÍHO DENÍKU</span>
+                </button>
+            </form>
+        </section>
+
+        <!-- 2. SEKCE: INTERAKTIVNÍ MAPA (OSM / Satelit / LiDAR reliéf) -->
+        <section id="tab-map" class="hidden space-y-3">
+            <div class="bg-slate-900 border border-slate-800 rounded-2xl p-3 flex items-center justify-between">
+                <div>
+                    <h2 class="text-sm font-bold text-white">Terénní mapa & LiDAR reliéf</h2>
+                    <p class="text-xs text-slate-400">Vrstvy přepnete ikonou vpravo nahoře</p>
+                </div>
+                <button type="button" id="btn-map-center-me" class="bg-amber-500/20 border border-amber-500/40 text-amber-400 active:scale-95 transition px-3 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5">
+                    <i class="ph-bold ph-navigation-arrow text-base"></i> Moje poloha
+                </button>
+            </div>
+
+            <!-- Kontejner mapy -->
+            <div class="relative w-full h-[64vh] rounded-2xl overflow-hidden border border-slate-800 shadow-xl">
+                <div id="map-container" class="w-full h-full z-10"></div>
+            </div>
+
+            <div class="bg-slate-900/80 border border-slate-800 rounded-xl p-2.5 text-[11px] text-slate-400 flex items-center gap-2">
+                <i class="ph-fill ph-info text-amber-400 text-base shrink-0"></i>
+                <span>Tip: Vrstva <strong>Stínovaný reliéf (LiDAR styl)</strong> zvýrazňuje zaniklé cesty, mohyly, terasy a staré rýžoviště pod lesním porostem.</span>
+            </div>
+        </section>
+
+        <!-- 3. SEKCE: PŘEHLED ULOŽENÝCH NÁLEZŮ -->
+        <section id="tab-list" class="hidden space-y-3">
+            <!-- Vyhledávání a filtr -->
+            <div class="bg-slate-900 border border-slate-800 rounded-2xl p-3 space-y-2.5">
+                <div class="relative">
+                    <i class="ph-bold ph-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-lg"></i>
+                    <input type="text" id="filter-search" placeholder="Hledat nález, poznámku nebo VDI..." class="w-full bg-slate-950 border border-slate-700 focus:border-amber-500 rounded-xl pl-10 pr-4 py-2.5 text-sm text-white placeholder-slate-500 outline-none">
+                </div>
+                <select id="filter-category" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-slate-200 outline-none">
+                    <option value="ALL">Všechny kategorie a materiály</option>
+                    <option value="Mince - Stříbro (Ag)">🪙 Mince - Stříbro (Ag)</option>
+                    <option value="Mince - Měď / Bronz">🪙 Mince - Měď / Bronz</option>
+                    <option value="Mince - Zlato (Au)">👑 Mince - Zlato (Au)</option>
+                    <option value="Šperk / Oděvní součást">💍 Šperk / Oděvní součást</option>
+                    <option value="Artefakt - Bronz / Měď">🏺 Artefakt - Bronz / Měď</option>
+                    <option value="Artefakt - Železo (Fe)">⚔️ Artefakt - Železo (Fe)</option>
+                    <option value="Olovo / Plomba / Projektil">🔘 Olovo / Plomba / Projektil</option>
+                    <option value="Militárie / Odznak">🎖️ Militárie / Odznak</option>
+                    <option value="Jiné / Neurčeno">❓ Jiné / Neurčeno</option>
+                </select>
+            </div>
+
+            <!-- Seznam karet nálezů -->
+            <div id="finds-list-container" class="space-y-3">
+                <!-- Dynamicky generováno JS -->
+            </div>
+        </section>
+
+        <!-- 4. SEKCE: EXPORT PRO AMČR-PAS & ZÁLOHA -->
+        <section id="tab-export" class="hidden space-y-4">
+            <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+                <div class="flex items-center gap-3">
+                    <div class="w-11 h-11 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 flex items-center justify-center shrink-0">
+                        <i class="ph-bold ph-file-csv text-2xl"></i>
+                    </div>
+                    <div>
+                        <h2 class="text-base font-bold text-white">Export pro AMČR-PAS & Tabulky</h2>
+                        <p class="text-xs text-slate-400">Kompletní sestava s přesnými GPS souřadnicemi WGS84, datem, časem, VDI a hloubkou.</p>
+                    </div>
+                </div>
+
+                <div class="bg-slate-950 border border-slate-800 rounded-xl p-3 text-xs text-slate-300 space-y-1">
+                    <div class="flex justify-between">
+                        <span class="text-slate-400">Počet záznamů k exportu:</span>
+                        <span id="export-count" class="font-bold text-amber-400">0</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span class="text-slate-400">Souřadnicový systém:</span>
+                        <span class="font-mono">WGS 84 (DD.dddddd)</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span class="text-slate-400">Kódování CSV:</span>
+                        <span>UTF-8 s BOM (pro Excel)</span>
+                    </div>
+                </div>
+
+                <button type="button" id="btn-export-csv" class="w-full bg-emerald-600 hover:bg-emerald-500 active:scale-[0.98] transition text-white font-bold py-4 rounded-xl shadow-lg flex items-center justify-center gap-2 text-base">
+                    <i class="ph-bold ph-download-simple text-xl"></i>
+                    <span>Stáhnout CSV (AMČR / Excel)</span>
+                </button>
+            </div>
+
+            <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+                <div class="flex items-center gap-3">
+                    <div class="w-11 h-11 rounded-xl bg-sky-500/15 border border-sky-500/30 text-sky-400 flex items-center justify-center shrink-0">
+                        <i class="ph-bold ph-brackets-curly text-2xl"></i>
+                    </div>
+                    <div>
+                        <h2 class="text-base font-bold text-white">Kompletní záloha JSON (včetně fotek)</h2>
+                        <p class="text-xs text-slate-400">Uloží kompletní databázi včetně komprimovaných fotografií pro archivaci nebo přenos.</p>
+                    </div>
+                </div>
+
+                <button type="button" id="btn-export-json" class="w-full bg-slate-800 hover:bg-slate-700 active:scale-[0.98] transition border border-slate-700 text-sky-400 font-bold py-3.5 rounded-xl flex items-center justify-center gap-2 text-base">
+                    <i class="ph-bold ph-database text-xl"></i>
+                    <span>Exportovat kompletní JSON zálohu</span>
+                </button>
+            </div>
+
+            <!-- Informace o úložišti -->
+            <div class="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-3.5 text-xs text-slate-400 space-y-1">
+                <p class="font-semibold text-slate-300 flex items-center gap-1.5">
+                    <i class="ph-fill ph-hard-drives text-amber-400"></i> Lokální offline úložiště (IndexedDB)
+                </p>
+                <p>Všechny vaše nálezy i fotografie jsou bezpečně uloženy přímo v paměti tohoto telefonu. Aplikace funguje i v lese bez mobilního signálu.</p>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- MODÁLNÍ OKNO PRO DETAIL NÁLEZU A POTVRZENÍ SMAZÁNÍ -->
+    <div id="detail-modal" class="hidden fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+        <div class="bg-slate-900 border-t sm:border border-slate-700 w-full max-w-lg rounded-t-3xl sm:rounded-3xl max-h-[90vh] overflow-y-auto p-5 space-y-4 shadow-2xl">
+            <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+                <h3 id="modal-title" class="text-lg font-extrabold text-white pr-2">Detail nálezu</h3>
+                <button type="button" id="btn-close-modal" class="w-10 h-10 rounded-full bg-slate-800 text-slate-300 flex items-center justify-center active:scale-95">
+                    <i class="ph-bold ph-x text-xl"></i>
+                </button>
+            </div>
+
+            <div id="modal-photo-wrap" class="hidden rounded-2xl overflow-hidden border border-slate-800 bg-slate-950">
+                <img id="modal-photo" src="" alt="Detail nálezu" class="w-full max-h-72 object-contain mx-auto">
+            </div>
+
+            <div class="grid grid-cols-2 gap-2.5 text-sm">
+                <div class="bg-slate-950 p-3 rounded-xl border border-slate-800">
+                    <span class="text-[11px] text-slate-400 block">Kategorie</span>
+                    <span id="modal-category" class="font-semibold text-white"></span>
+                </div>
+                <div class="bg-slate-950 p-3 rounded-xl border border-slate-800">
+                    <span class="text-[11px] text-slate-400 block">Datum a čas</span>
+                    <span id="modal-date" class="font-semibold text-white"></span>
+                </div>
+                <div class="bg-slate-950 p-3 rounded-xl border border-slate-800">
+                    <span class="text-[11px] text-slate-400 block">Target ID (VDI)</span>
+                    <span id="modal-tid" class="font-mono font-bold text-amber-400 text-base"></span>
+                </div>
+                <div class="bg-slate-950 p-3 rounded-xl border border-slate-800">
+                    <span class="text-[11px] text-slate-400 block">Hloubka nálezu</span>
+                    <span id="modal-depth" class="font-mono font-bold text-white text-base"></span>
+                </div>
+            </div>
+
+            <div class="bg-slate-950 p-3 rounded-xl border border-slate-800 space-y-2">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <span class="text-[11px] text-slate-400 block">GPS Souřadnice (WGS84)</span>
+                        <span id="modal-gps" class="font-mono text-xs sm:text-sm font-bold text-emerald-400"></span>
+                    </div>
+                    <button type="button" id="btn-copy-gps" class="bg-slate-800 hover:bg-slate-700 text-slate-200 px-3 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 border border-slate-700">
+                        <i class="ph-bold ph-copy"></i> Kopírovat
+                    </button>
+                </div>
+            </div>
+
+            <div id="modal-note-wrap" class="bg-slate-950 p-3 rounded-xl border border-slate-800">
+                <span class="text-[11px] text-slate-400 block mb-1">Terénní poznámka</span>
+                <p id="modal-note" class="text-sm text-slate-200 whitespace-pre-wrap"></p>
+            </div>
+
+            <!-- Dvoufázové bezpečné smazání bez alert/confirm -->
+            <div class="pt-2 flex gap-2">
+                <button type="button" id="btn-show-on-map" class="flex-1 bg-slate-800 hover:bg-slate-700 text-amber-400 font-bold py-3.5 rounded-xl border border-slate-700 flex items-center justify-center gap-2 text-sm">
+                    <i class="ph-bold ph-map-pin"></i> Ukázat na mapě
+                </button>
+                <button type="button" id="btn-delete-find" class="bg-red-950/80 hover:bg-red-900 text-red-300 font-bold px-4 py-3.5 rounded-xl border border-red-800/60 flex items-center justify-center gap-1.5 text-sm transition">
+                    <i class="ph-bold ph-trash text-lg"></i> <span id="delete-btn-text">Smazat</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- SPODNÍ NAVIGAČNÍ LIŠTA PRO OVLÁDÁNÍ PALCEM JEDNÉ RUKY -->
+    <nav class="fixed bottom-0 left-0 right-0 z-40 bg-slate-900/95 backdrop-blur-lg border-t border-slate-800 px-2 py-1.5 shadow-[0_-8px_25px_rgba(0,0,0,0.6)]">
+        <div class="max-w-lg mx-auto grid grid-cols-4 gap-1.5">
+            <button type="button" data-tab="tab-add" class="nav-btn active flex flex-col items-center justify-center py-2.5 px-1 rounded-2xl bg-amber-500 text-slate-950 font-bold transition">
+                <i class="ph-bold ph-plus-circle text-2xl"></i>
+                <span class="text-[11px] mt-0.5 tracking-tight">Nový nález</span>
+            </button>
+            <button type="button" data-tab="tab-map" class="nav-btn flex flex-col items-center justify-center py-2.5 px-1 rounded-2xl text-slate-400 hover:bg-slate-800/70 font-semibold transition">
+                <i class="ph-bold ph-map-trifold text-2xl"></i>
+                <span class="text-[11px] mt-0.5 tracking-tight">Mapa / LiDAR</span>
+            </button>
+            <button type="button" data-tab="tab-list" class="nav-btn flex flex-col items-center justify-center py-2.5 px-1 rounded-2xl text-slate-400 hover:bg-slate-800/70 font-semibold transition">
+                <i class="ph-bold ph-list-dashes text-2xl"></i>
+                <span class="text-[11px] mt-0.5 tracking-tight">Nálezy</span>
+            </button>
+            <button type="button" data-tab="tab-export" class="nav-btn flex flex-col items-center justify-center py-2.5 px-1 rounded-2xl text-slate-400 hover:bg-slate-800/70 font-semibold transition">
+                <i class="ph-bold ph-export text-2xl"></i>
+                <span class="text-[11px] mt-0.5 tracking-tight">AMČR Export</span>
+            </button>
+        </div>
+    </nav>
+
+    <script>
+        /**
+         * DETEKTORÁŘ PRO - Hlavní aplikační logika
+         * Obsahuje: IndexedDB úložiště, Geolocation API, kompresi fotografií,
+         * Leaflet mapu s vrstvami (OSM, Satelit, LiDAR stínovaný reliéf) a export CSV/JSON.
+         */
+
+        // --- GLOBÁLNÍ STAV APLIKACE ---
+        const AppState = {
+            finds: [],
+            currentGps: {
+                lat: null,
+                lng: null,
+                accuracy: null,
+                timestamp: null
+            },
+            currentPhotoBase64: null,
+            selectedFindId: null,
+            deleteConfirmPending: false,
+            map: null,
+            userMarker: null,
+            userAccuracyCircle: null,
+            findsLayerGroup: null
+        };
+
+        // --- 1. INDEXED DB ÚLOŽIŠTĚ (Pro spolehlivé ukládání nálezů i fotek offline) ---
+        const DB_NAME = 'DetektorarProDB';
+        const DB_VERSION = 1;
+        const STORE_NAME = 'finds';
+
+        function openDatabase() {
+            return new Promise((resolve, reject) => {
+                const request = indexedDB.open(DB_NAME, DB_VERSION);
+                request.onupgradeneeded = (event) => {
+                    const db = event.target.result;
+                    if (!db.objectStoreNames.contains(STORE_NAME)) {
+                        const store = db.createObjectStore(STORE_NAME, { keyPath: 'id' });
+                        store.createIndex('createdAt', 'createdAt', { unique: false });
+                    }
+                };
+                request.onsuccess = () => resolve(request.result);
+                request.onerror = () => reject(request.error);
+            });
+        }
+
+        async function dbGetAllFinds() {
+            try {
+                const db = await openDatabase();
+                return new Promise((resolve, reject) => {
+                    const tx = db.transaction(STORE_NAME, 'readonly');
+                    const store = tx.objectStore(STORE_NAME);
+                    const req = store.getAll();
+                    req.onsuccess = () => {
+                        // Seřadit od nejnovějších
+                        const sorted = req.result.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+                        resolve(sorted);
+                    };
+                    req.onerror = () => reject(req.error);
+                });
+            } catch (err) {
+                console.error('Chyba při čtení z IndexedDB:', err);
+                return [];
+            }
+        }
+
+        async function dbSaveFind(findObj) {
+            const db = await openDatabase();
+            return new Promise((resolve, reject) => {
+                const tx = db.transaction(STORE_NAME, 'readwrite');
+                const store = tx.objectStore(STORE_NAME);
+                const req = store.put(findObj);
+                req.onsuccess = () => resolve(true);
+                req.onerror = () => reject(req.error);
+            });
+        }
+
+        async function dbDeleteFind(id) {
+            const db = await openDatabase();
+            return new Promise((resolve, reject) => {
+                const tx = db.transaction(STORE_NAME, 'readwrite');
+                const store = tx.objectStore(STORE_NAME);
+                const req = store.delete(id);
+                req.onsuccess = () => resolve(true);
+                req.onerror = () => reject(req.error);
+            });
+        }
+
+        // --- 2. NOTIFIKAČNÍ SYSTÉM (TOAST) ---
+        function showToast(message, type = 'success') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            
+            const styles = {
+                success: 'bg-emerald-950/95 border-emerald-500/50 text-emerald-200',
+                error: 'bg-red-950/95 border-red-500/50 text-red-200',
+                info: 'bg-slate-900/95 border-amber-500/50 text-amber-200'
+            };
+            const icons = {
+                success: 'ph-check-circle text-emerald-400',
+                error: 'ph-warning-circle text-red-400',
+                info: 'ph-info text-amber-400'
+            };
+
+            toast.className = `${styles[type] || styles.info} border px-4 py-3 rounded-2xl shadow-xl backdrop-blur-md flex items-center gap-2.5 text-sm font-semibold transition-all duration-300 transform translate-y-0`;
+            toast.innerHTML = `<i class="ph-fill ${icons[type]} text-xl shrink-0"></i><span>${message}</span>`;
+            
+            container.appendChild(toast);
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                toast.style.transform = 'translateY(-10px)';
+                setTimeout(() => toast.remove(), 300);
+            }, 3200);
+        }
+
+        // --- 3. GEOLOKACE (GPS) ---
+        function updateGpsPosition(manualTrigger = false) {
+            const headerStatus = document.getElementById('header-gps-status');
+            const coordsDisplay = document.getElementById('gps-coords-display');
+            const accDisplay = document.getElementById('gps-accuracy-display');
+            const refreshIcon = document.getElementById('icon-refresh-gps');
+
+            if (!('geolocation' in navigator)) {
+                headerStatus.innerHTML = `<span class="w-2 h-2 rounded-full bg-red-500 inline-block"></span><span>GPS nepodporováno</span>`;
+                coordsDisplay.textContent = 'Prohlížeč nepodporuje GPS';
+                return;
+            }
+
+            if (manualTrigger) {
+                refreshIcon.classList.add('animate-spin');
+                coordsDisplay.textContent = 'Zaměřuji satelity...';
+            }
+
+            navigator.geolocation.getCurrentPosition(
+                (position) => {
+                    refreshIcon.classList.remove('animate-spin');
+                    const lat = Number(position.coords.latitude.toFixed(6));
+                    const lng = Number(position.coords.longitude.toFixed(6));
+                    const acc = Math.round(position.coords.accuracy);
+
+                    AppState.currentGps = {
+                        lat,
+                        lng,
+                        accuracy: acc,
+                        timestamp: new Date().toISOString()
+                    };
+
+                    // Barevná indikace přesnosti
+                    let dotColor = 'bg-emerald-500';
+                    let accTextClass = 'text-emerald-400';
+                    if (acc > 25) {
+                        dotColor = 'bg-red-500';
+                        accTextClass = 'text-red-400';
+                    } else if (acc > 10) {
+                        dotColor = 'bg-amber-500';
+                        accTextClass = 'text-amber-400';
+                    }
+
+                    headerStatus.innerHTML = `<span class="w-2 h-2 rounded-full ${dotColor} inline-block"></span><span>GPS aktivní (±${acc} m)</span>`;
+                    coordsDisplay.textContent = `${lat.toFixed(6)}° N, ${lng.toFixed(6)}° E`;
+                    accDisplay.innerHTML = `Přesnost zaměření: <strong class="${accTextClass}">±${acc} m</strong>`;
+
+                    updateUserOnMap();
+                    if (manualTrigger) {
+                        showToast(`Poloha aktualizována (±${acc} m)`, 'success');
+                    }
+                },
+                (error) => {
+                    refreshIcon.classList.remove('animate-spin');
+                    let msg = 'Nelze získat polohu';
+                    if (error.code === 1) msg = 'Přístup k GPS zamítnut';
+                    if (error.code === 2) msg = 'Signál GPS nedostupný';
+                    if (error.code === 3) msg = 'Vypršel čas zaměření GPS';
+
+                    headerStatus.innerHTML = `<span class="w-2 h-2 rounded-full bg-red-500 inline-block"></span><span>${msg}</span>`;
+                    coordsDisplay.textContent = msg;
+                    if (manualTrigger) showToast(msg, 'error');
+                },
+                {
+                    enableHighAccuracy: true,
+                    timeout: 12000,
+                    maximumAge: 0
+                }
+            );
+        }
+
+        // --- 4. KOMPRESE FOTOGRAFIE (Pro rychlé ukládání na mobilu) ---
+        function compressImage(file, maxWidth = 1024, quality = 0.78) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    const img = new Image();
+                    img.onload = () => {
+                        const canvas = document.createElement('canvas');
+                        let width = img.width;
+                        let height = img.height;
+
+                        if (width > maxWidth) {
+                            height = Math.round((height * maxWidth) / width);
+                            width = maxWidth;
+                        }
+
+                        canvas.width = width;
+                        canvas.height = height;
+                        const ctx = canvas.getContext('2d');
+                        ctx.drawImage(img, 0, 0, width, height);
+                        resolve(canvas.toDataURL('image/jpeg', quality));
+                    };
+                    img.onerror = reject;
+                    img.src = e.target.result;
+                };
+                reader.onerror = reject;
+                reader.readAsDataURL(file);
+            });
+        }
+
+        // --- 5. INTERAKTIVNÍ MAPA (LEAFLET + OSM / SATELIT / LIDAR RELIÉF) ---
+        function initMap() {
+            if (AppState.map) return;
+
+            // Výchozí střed ČR (pokud ještě není GPS)
+            const defaultCenter = AppState.currentGps.lat 
+                ? [AppState.currentGps.lat, AppState.currentGps.lng] 
+                : [49.8175, 15.4730];
+            const defaultZoom = AppState.currentGps.lat ? 16 : 7;
+
+            AppState.map = L.map('map-container', {
+                zoomControl: false // Vlastní čisté ovládání
+            }).setView(defaultCenter, defaultZoom);
+
+            // Přidání zoom tlačítek vlevo dole (snadnější pro palec)
+            L.control.zoom({ position: 'bottomleft' }).addTo(AppState.map);
+
+            // Vrstva 1: OpenStreetMap (Turistická / základní)
+            const osmLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                maxZoom: 19,
+                attribution: '&copy; OpenStreetMap'
+            });
+
+            // Vrstva 2: Satelitní snímky (Esri World Imagery)
+            const satelliteLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+                maxZoom: 19,
+                attribution: '&copy; Esri Satelit'
+            });
+
+            // Vrstva 3: Stínovaný reliéf / LiDAR terénní styl (Esri World Hillshade + OpenTopoMap)
+            const lidarHillshadeBase = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Elevation/World_Hillshade/MapServer/tile/{z}/{y}/{x}', {
+                maxZoom: 16,
+                attribution: '&copy; Esri Hillshade'
+            });
+            const topoOverlay = L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', {
+                maxZoom: 17,
+                opacity: 0.45,
+                attribution: '&copy; OpenTopoMap'
+            });
+            const lidarTerrainGroup = L.layerGroup([lidarHillshadeBase, topoOverlay]);
+
+            // Výchozí aktivní vrstva
+            osmLayer.addTo(AppState.map);
+
+            // Přepínač mapových vrstev
+            const baseMaps = {
+                "🗺️ Základní mapa (OSM)": osmLayer,
+                "🛰️ Satelitní snímky": satelliteLayer,
+                "🏔️ Stínovaný reliéf (LiDAR styl)": lidarTerrainGroup
+            };
+            L.control.layers(baseMaps, null, { position: 'topright' }).addTo(AppState.map);
+
+            // Vrstva pro značky nálezů
+            AppState.findsLayerGroup = L.layerGroup().addTo(AppState.map);
+
+            updateUserOnMap();
+            renderFindsOnMap();
+        }
+
+        function updateUserOnMap() {
+            if (!AppState.map || !AppState.currentGps.lat) return;
+            const pos = [AppState.currentGps.lat, AppState.currentGps.lng];
+
+            if (AppState.userMarker) {
+                AppState.userMarker.setLatLng(pos);
+                AppState.userAccuracyCircle.setLatLng(pos).setRadius(AppState.currentGps.accuracy || 10);
+            } else {
+                const userIcon = L.divIcon({
+                    className: 'custom-user-pin',
+                    html: `<div style="width:18px;height:18px;background:#38bdf8;border:3px solid #ffffff;border-radius:50%;box-shadow:0 0 12px #38bdf8;"></div>`,
+                    iconSize: [18, 18],
+                    iconAnchor: [9, 9]
+                });
+                AppState.userMarker = L.marker(pos, { icon: userIcon }).addTo(AppState.map).bindPopup('<strong>Vaše aktuální poloha</strong>');
+                AppState.userAccuracyCircle = L.circle(pos, {
+                    radius: AppState.currentGps.accuracy || 10,
+                    color: '#38bdf8',
+                    fillColor: '#38bdf8',
+                    fillOpacity: 0.15,
+                    weight: 1
+                }).addTo(AppState.map);
+            }
+        }
+
+        function renderFindsOnMap() {
+            if (!AppState.map || !AppState.findsLayerGroup) return;
+            AppState.findsLayerGroup.clearLayers();
+
+            const findIcon = L.divIcon({
+                className: 'custom-find-pin',
+                html: `<div style="width:28px;height:28px;background:#f59e0b;border:2px solid #0f172a;border-radius:50%;display:flex;align-items:center;justify-content:center;color:#0f172a;font-weight:bold;box-shadow:0 3px 10px rgba(0,0,0,0.6);"><i class="ph-bold ph-coins" style="font-size:15px;"></i></div>`,
+                iconSize: [28, 28],
+                iconAnchor: [14, 14]
+            });
+
+            AppState.finds.forEach(find => {
+                if (find.lat && find.lng) {
+                    const marker = L.marker([find.lat, find.lng], { icon: findIcon });
+                    const popupHtml = `
+                        <div class="space-y-1 min-w-[160px]">
+                            <div class="font-bold text-amber-400 text-sm">${escapeHtml(find.title)}</div>
+                            <div class="text-xs text-slate-300">${escapeHtml(find.category)}</div>
+                            <div class="text-[11px] font-mono text-slate-400">VDI: ${find.tid || '-'} | Hloubka: ${find.depth ? find.depth + ' cm' : '-'}</div>
+                            <button onclick="openFindDetail('${find.id}')" class="mt-1.5 w-full bg-amber-500 text-slate-950 font-bold text-xs py-1.5 px-2 rounded-lg">Otevřít detail</button>
+                        </div>
+                    `;
+                    marker.bindPopup(popupHtml);
+                    marker.addTo(AppState.findsLayerGroup);
+                }
+            });
+        }
+
+        // --- 6. VYKRESLENÍ SEZNAMU NÁLEZŮ ---
+        function escapeHtml(str) {
+            if (!str) return '';
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;');
+        }
+
+        function formatDateCz(isoString) {
+            const d = new Date(isoString);
+            return d.toLocaleDateString('cs-CZ', { day: '2-digit', month: '2-digit', year: 'numeric' }) + ' ' +
+                   d.toLocaleTimeString('cs-CZ', { hour: '2-digit', minute: '2-digit' });
+        }
+
+        function renderFindsList() {
+            const container = document.getElementById('finds-list-container');
+            const searchVal = document.getElementById('filter-search').value.trim().toLowerCase();
+            const catVal = document.getElementById('filter-category').value;
+
+            // Aktualizace počítadel
+            document.getElementById('finds-counter-badge').textContent = `${AppState.finds.length} ${AppState.finds.length === 1 ? 'nález' : (AppState.finds.length >= 2 && AppState.finds.length <= 4 ? 'nálezy' : 'nálezů')}`;
+            document.getElementById('export-count').textContent = AppState.finds.length;
+
+            const filtered = AppState.finds.filter(item => {
+                const matchesCat = catVal === 'ALL' || item.category === catVal;
+                const matchesSearch = !searchVal || 
+                    item.title.toLowerCase().includes(searchVal) ||
+                    (item.note && item.note.toLowerCase().includes(searchVal)) ||
+                    (item.tid && String(item.tid).includes(searchVal));
+                return matchesCat && matchesSearch;
+            });
+
+            if (filtered.length === 0) {
+                container.innerHTML = `
+                    <div class="bg-slate-900/60 border border-slate-800 rounded-2xl p-8 text-center space-y-2">
+                        <i class="ph-duotone ph-compass text-4xl text-slate-600"></i>
+                        <p class="text-sm font-bold text-slate-300">Žádné uložené nálezy</p>
+                        <p class="text-xs text-slate-500">Zaznamenejte svůj první nález v záložce "Nový nález".</p>
+                    </div>
+                `;
+                return;
+            }
+
+            container.innerHTML = filtered.map(find => {
+                const thumbHtml = find.photo 
+                    ? `<img src="${find.photo}" alt="${escapeHtml(find.title)}" class="w-20 h-20 rounded-xl object-cover bg-slate-950 border border-slate-700 shrink-0">`
+                    : `<div class="w-20 h-20 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-center text-slate-600 shrink-0"><i class="ph-duotone ph-image text-3xl"></i></div>`;
+
+                const gpsBadge = (find.lat && find.lng)
+                    ? `<span class="text-emerald-400 font-mono text-[11px] flex items-center gap-1"><i class="ph-fill ph-map-pin"></i> ${find.lat.toFixed(5)}, ${find.lng.toFixed(5)}</span>`
+                    : `<span class="text-slate-500 text-[11px]">Bez GPS souřadnic</span>`;
+
+                return `
+                    <div onclick="openFindDetail('${find.id}')" class="bg-slate-900 hover:bg-slate-850 active:scale-[0.99] transition border border-slate-800 rounded-2xl p-3 flex gap-3 items-center cursor-pointer shadow-sm">
+                        ${thumbHtml}
+                        <div class="flex-1 min-w-0">
+                            <div class="flex items-start justify-between gap-2">
+                                <h3 class="text-sm font-bold text-white truncate">${escapeHtml(find.title)}</h3>
+                                ${find.tid ? `<span class="bg-amber-500/15 border border-amber-500/30 text-amber-400 font-mono text-xs font-extrabold px-2 py-0.5 rounded-md shrink-0">ID ${escapeHtml(find.tid)}</span>` : ''}
+                            </div>
+                            <p class="text-xs text-slate-400 truncate mt-0.5">${escapeHtml(find.category)}</p>
+                            <div class="mt-2 flex items-center justify-between gap-2">
+                                ${gpsBadge}
+                                <span class="text-[10px] text-slate-500 shrink-0">${formatDateCz(find.createdAt).split(' ')[0]}</span>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        // --- 7. DETAIL NÁLEZU A BEZPEČNÉ SMAZÁNÍ ---
+        window.openFindDetail = function(id) {
+            const find = AppState.finds.find(f => f.id === id);
+            if (!find) return;
+
+            AppState.selectedFindId = id;
+            AppState.deleteConfirmPending = false;
+            document.getElementById('delete-btn-text').textContent = 'Smazat';
+            document.getElementById('btn-delete-find').classList.remove('bg-red-600', 'text-white');
+
+            document.getElementById('modal-title').textContent = find.title;
+            document.getElementById('modal-category').textContent = find.category;
+            document.getElementById('modal-date').textContent = formatDateCz(find.createdAt);
+            document.getElementById('modal-tid').textContent = find.tid ? `${find.tid}` : 'Neuvedeno';
+            document.getElementById('modal-depth').textContent = find.depth ? `${find.depth} cm` : 'Neuvedeno';
+
+            const photoWrap = document.getElementById('modal-photo-wrap');
+            if (find.photo) {
+                document.getElementById('modal-photo').src = find.photo;
+                photoWrap.classList.remove('hidden');
+            } else {
+                photoWrap.classList.add('hidden');
+            }
+
+            if (find.lat && find.lng) {
+                document.getElementById('modal-gps').textContent = `${find.lat.toFixed(6)}, ${find.lng.toFixed(6)} (±${find.accuracy || '?'}m)`;
+            } else {
+                document.getElementById('modal-gps').textContent = 'Souřadnice nebyly zaznamenány';
+            }
+
+            const noteWrap = document.getElementById('modal-note-wrap');
+            if (find.note && find.note.trim()) {
+                document.getElementById('modal-note').textContent = find.note;
+                noteWrap.classList.remove('hidden');
+            } else {
+                noteWrap.classList.add('hidden');
+            }
+
+            document.getElementById('detail-modal').classList.remove('hidden');
+        };
+
+        // --- 8. EXPORT DAT DO CSV (AMČR-PAS) A JSON ---
+        function exportToCsv() {
+            if (AppState.finds.length === 0) {
+                showToast('Nemáte žádné nálezy k exportu.', 'error');
+                return;
+            }
+
+            // Hlavička optimalizovaná pro import do Excelu a podklady AMČR-PAS
+            const headers = [
+                'ID_nalezu',
+                'Datum_a_cas_ISO',
+                'Nazev_popis',
+                'Kategorie_material',
+                'Target_ID_VDI',
+                'Hloubka_cm',
+                'Zemepisna_sirka_WGS84',
+                'Zemepisna_delka_WGS84',
+                'Presnost_GPS_m',
+                'Poznamka_terenni_kontext'
+            ];
+
+            const rows = AppState.finds.map(f => [
+                f.id,
+                f.createdAt,
+                `"${(f.title || '').replace(/"/g, '""')}"`,
+                `"${(f.category || '').replace(/"/g, '""')}"`,
+                f.tid || '',
+                f.depth || '',
+                f.lat !== null ? f.lat : '',
+                f.lng !== null ? f.lng : '',
+                f.accuracy !== null ? f.accuracy : '',
+                `"${(f.note || '').replace(/"/g, '""').replace(/\n/g, ' ')}"`
+            ]);
+
+            // Přidání UTF-8 BOM (\uFEFF) kvůli správné české diakritice v Excelu
+            const csvContent = '\uFEFF' + [headers.join(';'), ...rows.map(r => r.join(';'))].join('\n');
+            const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+            
+            const dateStr = new Date().toISOString().slice(0, 10);
+            triggerDownload(blob, `DetektorarPro_AMCR_export_${dateStr}.csv`);
+            showToast('CSV soubor pro AMČR byl stažen.', 'success');
+        }
+
+        function exportToJson() {
+            if (AppState.finds.length === 0) {
+                showToast('Nemáte žádné nálezy k záloze.', 'error');
+                return;
+            }
+
+            const exportData = {
+                application: 'Detektorář Pro',
+                exportedAt: new Date().toISOString(),
+                coordinateSystem: 'WGS84',
+                totalFinds: AppState.finds.length,
+                finds: AppState.finds
+            };
+
+            const blob = new Blob([JSON.stringify(exportData, null, 2)], { type: 'application/json' });
+            const dateStr = new Date().toISOString().slice(0, 10);
+            triggerDownload(blob, `DetektorarPro_zaloha_${dateStr}.json`);
+            showToast('Kompletní JSON záloha byla stažena.', 'success');
+        }
+
+        function triggerDownload(blob, filename) {
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        }
+
+        // --- 9. PŘEPÍNÁNÍ ZÁLOŽEK (OVLÁDÁNÍ PALCEM) ---
+        function switchTab(targetTabId) {
+            const sections = ['tab-add', 'tab-map', 'tab-list', 'tab-export'];
+            sections.forEach(id => {
+                const el = document.getElementById(id);
+                if (id === targetTabId) {
+                    el.classList.remove('hidden');
+                } else {
+                    el.classList.add('hidden');
+                }
+            });
+
+            document.querySelectorAll('.nav-btn').forEach(btn => {
+                if (btn.dataset.tab === targetTabId) {
+                    btn.classList.add('bg-amber-500', 'text-slate-950', 'font-bold');
+                    btn.classList.remove('text-slate-400', 'hover:bg-slate-800/70', 'font-semibold');
+                } else {
+                    btn.classList.remove('bg-amber-500', 'text-slate-950', 'font-bold');
+                    btn.classList.add('text-slate-400', 'hover:bg-slate-800/70', 'font-semibold');
+                }
+            });
+
+            if (targetTabId === 'tab-map') {
+                initMap();
+                setTimeout(() => {
+                    AppState.map.invalidateSize();
+                    renderFindsOnMap();
+                }, 100);
+            }
+        }
+
+        // --- 10. INICIALIZACE A UDÁLOSTI ---
+        document.addEventListener('DOMContentLoaded', async () => {
+            // Načtení uložených nálezů z IndexedDB
+            AppState.finds = await dbGetAllFinds();
+            renderFindsList();
+
+            // Spuštění automatického zaměření GPS
+            updateGpsPosition(false);
+
+            // Navigace spodní lišty
+            document.querySelectorAll('.nav-btn').forEach(btn => {
+                btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+            });
+
+            // Obnovení GPS tlačítkem
+            document.getElementById('btn-refresh-gps').addEventListener('click', () => {
+                updateGpsPosition(true);
+            });
+
+            // Zpracování fotografie z fotoaparátu / galerie
+            const photoInput = document.getElementById('find-photo-input');
+            photoInput.addEventListener('change', async (e) => {
+                const file = e.target.files[0];
+                if (!file) return;
+                try {
+                    const compressed = await compressImage(file);
+                    AppState.currentPhotoBase64 = compressed;
+                    document.getElementById('photo-preview-img').src = compressed;
+                    document.getElementById('photo-upload-placeholder').classList.add('hidden');
+                    document.getElementById('photo-preview-container').classList.remove('hidden');
+                    showToast('Fotografie připravena', 'info');
+                } catch (err) {
+                    showToast('Nepodařilo se zpracovat fotografii', 'error');
+                }
+            });
+
+            // Odstranění vybrané fotografie před uložením
+            document.getElementById('btn-remove-photo').addEventListener('click', () => {
+                AppState.currentPhotoBase64 = null;
+                photoInput.value = '';
+                document.getElementById('photo-preview-container').classList.add('hidden');
+                document.getElementById('photo-upload-placeholder').classList.remove('hidden');
+            });
+
+            // Odeslání a uložení nového nálezu
+            document.getElementById('find-form').addEventListener('submit', async (e) => {
+                e.preventDefault();
+                const title = document.getElementById('find-title').value.trim();
+                if (!title) {
+                    showToast('Zadejte prosím název nebo popis nálezu.', 'error');
+                    return;
+                }
+
+                const newFind = {
+                    id: 'NAL-' + Date.now().toString(36).toUpperCase(),
+                    createdAt: new Date().toISOString(),
+                    title: title,
+                    category: document.getElementById('find-category').value,
+                    tid: document.getElementById('find-tid').value.trim(),
+                    depth: document.getElementById('find-depth').value.trim(),
+                    note: document.getElementById('find-note').value.trim(),
+                    lat: AppState.currentGps.lat,
+                    lng: AppState.currentGps.lng,
+                    accuracy: AppState.currentGps.accuracy,
+                    photo: AppState.currentPhotoBase64
+                };
+
+                try {
+                    await dbSaveFind(newFind);
+                    AppState.finds.unshift(newFind);
+                    renderFindsList();
+
+                    // Reset formuláře pro další rychlý záznam v terénu
+                    document.getElementById('find-form').reset();
+                    AppState.currentPhotoBase64 = null;
+                    document.getElementById('photo-preview-container').classList.add('hidden');
+                    document.getElementById('photo-upload-placeholder').classList.remove('hidden');
+
+                    // Obnovení GPS pro případný další pohyb
+                    updateGpsPosition(false);
+                    showToast('Nález uložen do deníku!', 'success');
+                } catch (err) {
+                    showToast('Chyba při ukládání do paměti telefonu.', 'error');
+                }
+            });
+
+            // Filtrování seznamu nálezů
+            document.getElementById('filter-search').addEventListener('input', renderFindsList);
+            document.getElementById('filter-category').addEventListener('change', renderFindsList);
+
+            // Vycentrování mapy na aktuální polohu
+            document.getElementById('btn-map-center-me').addEventListener('click', () => {
+                if (AppState.currentGps.lat && AppState.map) {
+                    AppState.map.setView([AppState.currentGps.lat, AppState.currentGps.lng], 17);
+                } else {
+                    updateGpsPosition(true);
+                }
+            });
+
+            // Zavření modálního okna
+            document.getElementById('btn-close-modal').addEventListener('click', () => {
+                document.getElementById('detail-modal').classList.add('hidden');
+            });
+
+            // Kopírování GPS souřadnic do schránky
+            document.getElementById('btn-copy-gps').addEventListener('click', () => {
+                const find = AppState.finds.find(f => f.id === AppState.selectedFindId);
+                if (!find || !find.lat) return;
+                const textToCopy = `${find.lat.toFixed(6)}, ${find.lng.toFixed(6)}`;
+                
+                const tempInput = document.createElement('input');
+                tempInput.value = textToCopy;
+                document.body.appendChild(tempInput);
+                tempInput.select();
+                document.execCommand('copy');
+                document.body.removeChild(tempInput);
+                showToast('GPS souřadnice zkopírovány', 'success');
+            });
+
+            // Zobrazení konkrétního nálezu na mapě
+            document.getElementById('btn-show-on-map').addEventListener('click', () => {
+                const find = AppState.finds.find(f => f.id === AppState.selectedFindId);
+                document.getElementById('detail-modal').classList.add('hidden');
+                if (find && find.lat && find.lng) {
+                    switchTab('tab-map');
+                    setTimeout(() => {
+                        AppState.map.setView([find.lat, find.lng], 18);
+                    }, 150);
+                } else {
+                    showToast('Tento nález nemá uložené GPS souřadnice.', 'error');
+                }
+            });
+
+            // Dvoufázové smazání nálezu (bez použití confirm/alert)
+            document.getElementById('btn-delete-find').addEventListener('click', async () => {
+                if (!AppState.deleteConfirmPending) {
+                    AppState.deleteConfirmPending = true;
+                    document.getElementById('delete-btn-text').textContent = 'Opravdu smazat?';
+                    document.getElementById('btn-delete-find').classList.add('bg-red-600', 'text-white');
+                    return;
+                }
+
+                if (AppState.selectedFindId) {
+                    await dbDeleteFind(AppState.selectedFindId);
+                    AppState.finds = AppState.finds.filter(f => f.id !== AppState.selectedFindId);
+                    renderFindsList();
+                    renderFindsOnMap();
+                    document.getElementById('detail-modal').classList.add('hidden');
+                    showToast('Nález byl trvale odstraněn.', 'info');
+                }
+            });
+
+            // Export tlačítka
+            document.getElementById('btn-export-csv').addEventListener('click', exportToCsv);
+            document.getElementById('btn-export-json').addEventListener('click', exportToJson);
+        });
+    </script>
+</body>
+</html>
+```
