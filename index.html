@@ -1,0 +1,536 @@
+
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#20251b">
+<title>SAUVY DETECTOR MAP</title>
+
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+
+<style>
+:root {
+    --bg: #171b15;
+    --panel: #22291f;
+    --panel2: #2b3326;
+    --olive: #657447;
+    --orange: #e58b32;
+    --text: #e8eadf;
+    --muted: #9da58f;
+    --border: #414a37;
+}
+
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: Arial, sans-serif;
+    overflow: hidden;
+}
+
+.app {
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+}
+
+/* HORNÍ PANEL */
+
+header {
+    height: 66px;
+    flex-shrink: 0;
+    background: #20251b;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 15px;
+    z-index: 1000;
+}
+
+.logo {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.logo-icon {
+    width: 40px;
+    height: 40px;
+    background: var(--olive);
+    border: 1px solid #87965f;
+    border-radius: 9px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 23px;
+}
+
+.logo h1 {
+    margin: 0;
+    font-size: 17px;
+    letter-spacing: 1.5px;
+}
+
+.logo small {
+    display: block;
+    margin-top: 4px;
+    color: var(--orange);
+    font-size: 9px;
+    letter-spacing: 2px;
+}
+
+.status {
+    font-size: 10px;
+    color: var(--muted);
+    text-align: right;
+}
+
+.status strong {
+    color: #a7c477;
+    display: block;
+    margin-bottom: 4px;
+}
+
+/* MAPA */
+
+.map-area {
+    flex: 1;
+    min-height: 0;
+    position: relative;
+    background: #252b21;
+}
+
+#map {
+    width: 100%;
+    height: 100%;
+    z-index: 1;
+}
+
+.leaflet-container {
+    background: #252b21;
+}
+
+/* GPS A SOUŘADNICE */
+
+.map-info {
+    position: absolute;
+    top: 12px;
+    left: 12px;
+    z-index: 500;
+    background: rgba(25, 30, 22, 0.94);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--orange);
+    border-radius: 7px;
+    padding: 10px 12px;
+    min-width: 175px;
+    pointer-events: none;
+}
+
+.map-info small {
+    display: block;
+    color: var(--muted);
+    font-size: 9px;
+    letter-spacing: 1px;
+    margin-bottom: 5px;
+}
+
+.map-info strong {
+    font-size: 12px;
+    letter-spacing: .5px;
+}
+
+/* MAPOVÁ TLAČÍTKA */
+
+.map-tools {
+    position: absolute;
+    right: 12px;
+    top: 12px;
+    z-index: 500;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.tool-btn {
+    width: 47px;
+    height: 47px;
+    background: rgba(31, 38, 27, .96);
+    color: white;
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    font-size: 21px;
+    cursor: pointer;
+}
+
+.tool-btn:active {
+    background: var(--olive);
+}
+
+/* INFORMAČNÍ LIŠTA */
+
+.bottom-info {
+    height: 39px;
+    flex-shrink: 0;
+    background: #20251b;
+    border-top: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 13px;
+    color: var(--muted);
+    font-size: 10px;
+}
+
+/* SPODNÍ NAVIGACE */
+
+nav {
+    height: 72px;
+    flex-shrink: 0;
+    display: flex;
+    background: #171b15;
+    border-top: 1px solid var(--border);
+    padding-bottom: env(safe-area-inset-bottom);
+}
+
+.nav-btn {
+    flex: 1;
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    font-size: 9px;
+    letter-spacing: .5px;
+    cursor: pointer;
+}
+
+.nav-btn span {
+    font-size: 21px;
+}
+
+.nav-btn.active {
+    color: var(--orange);
+    background: #292e22;
+    border-top: 2px solid var(--orange);
+}
+
+/* OSTATNÍ SEKCE */
+
+.section-panel {
+    display: none;
+    position: absolute;
+    inset: 0;
+    z-index: 600;
+    background: rgba(23, 27, 21, .97);
+    padding: 25px 18px;
+    overflow-y: auto;
+}
+
+.section-panel h2 {
+    color: var(--orange);
+    font-size: 19px;
+    letter-spacing: 2px;
+}
+
+.section-panel p {
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1.6;
+}
+
+.section-card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 16px;
+    margin-top: 14px;
+}
+
+.section-card strong {
+    color: var(--text);
+}
+
+.section-card small {
+    display: block;
+    color: var(--muted);
+    margin-top: 7px;
+}
+
+@media (min-width: 800px) {
+    .nav-btn {
+        font-size: 11px;
+    }
+
+    .nav-btn span {
+        font-size: 23px;
+    }
+}
+</style>
+</head>
+
+<body>
+
+<div class="app">
+
+    <header>
+        <div class="logo">
+            <div class="logo-icon">🧭</div>
+            <div>
+                <h1>SAUVY DETECTOR</h1>
+                <small>TACTICAL EDITION</small>
+            </div>
+        </div>
+
+        <div class="status">
+            <strong id="gpsStatus">● GPS NEAKTIVNÍ</strong>
+            <span>SYSTEM ONLINE</span>
+        </div>
+    </header>
+
+    <main class="map-area">
+
+        <div id="map"></div>
+
+        <div class="map-info">
+            <small>AKTUÁLNÍ SOUŘADNICE</small>
+            <strong id="coordinates">50.412000, 14.903000</strong>
+        </div>
+
+        <div class="map-tools">
+            <button class="tool-btn" onclick="najitPolohu()" title="Moje poloha">📍</button>
+            <button class="tool-btn" onclick="prepnoutMapu()" title="Přepnout mapu">🛰️</button>
+            <button class="tool-btn" onclick="mapa.zoomIn()" title="Přiblížit">＋</button>
+            <button class="tool-btn" onclick="mapa.zoomOut()" title="Oddálit">－</button>
+        </div>
+
+        <div class="section-panel" id="sectionPanel">
+            <h2 id="sectionTitle">MAPA</h2>
+            <p id="sectionDescription">Terénní navigace Sauvy Detector Map.</p>
+            <div id="sectionContent"></div>
+        </div>
+
+    </main>
+
+    <div class="bottom-info">
+        <span id="mapMode">MAPA: STANDARD</span>
+        <span>SAUVY SYSTEM v1.0</span>
+    </div>
+
+    <nav>
+        <button class="nav-btn active" onclick="otevritSekci('mapa', this)">
+            <span>🗺️</span>MAPA
+        </button>
+
+        <button class="nav-btn" onclick="otevritSekci('nalezy', this)">
+            <span>🎯</span>NÁLEZY
+        </button>
+
+        <button class="nav-btn" onclick="otevritSekci('teren', this)">
+            <span>🧭</span>TERÉN
+        </button>
+
+        <button class="nav-btn" onclick="otevritSekci('archiv', this)">
+            <span>🗄️</span>ARCHIV
+        </button>
+
+        <button class="nav-btn" onclick="otevritSekci('nastaveni', this)">
+            <span>⚙️</span>NASTAVENÍ
+        </button>
+    </nav>
+
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+<script>
+
+// VYTVOŘENÍ MAPY
+
+const mapa = L.map('map').setView([50.412, 14.903], 11);
+
+// STANDARDNÍ MAPA
+
+const standardniMapa = L.tileLayer(
+    'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+    {
+        maxZoom: 19,
+        attribution: '© OpenStreetMap'
+    }
+);
+
+// SATELITNÍ MAPA
+
+const satelitniMapa = L.tileLayer(
+    'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+    {
+        maxZoom: 19,
+        attribution: 'Tiles © Esri'
+    }
+);
+
+standardniMapa.addTo(mapa);
+
+let satelit = false;
+let gpsMarker = null;
+let vybranyMarker = null;
+
+// PŘEPNUTÍ MAPY
+
+function prepnoutMapu() {
+
+    if (satelit) {
+        mapa.removeLayer(satelitniMapa);
+        standardniMapa.addTo(mapa);
+        document.getElementById('mapMode').textContent = 'MAPA: STANDARD';
+    } else {
+        mapa.removeLayer(standardniMapa);
+        satelitniMapa.addTo(mapa);
+        document.getElementById('mapMode').textContent = 'MAPA: SATELIT';
+    }
+
+    satelit = !satelit;
+}
+
+// KLIK NA MAPU
+
+mapa.on('click', function(e) {
+
+    const lat = e.latlng.lat;
+    const lng = e.latlng.lng;
+
+    document.getElementById('coordinates').textContent =
+        lat.toFixed(6) + ', ' + lng.toFixed(6);
+
+    if (vybranyMarker) {
+        mapa.removeLayer(vybranyMarker);
+    }
+
+    vybranyMarker = L.marker([lat, lng]).addTo(mapa);
+
+    vybranyMarker.bindPopup(
+        '<b>VYBRANÉ MÍSTO</b><br>' +
+        lat.toFixed(6) + ', ' + lng.toFixed(6)
+    ).openPopup();
+
+});
+
+// GPS POLOHA
+
+function najitPolohu() {
+
+    if (!navigator.geolocation) {
+        alert('Tento prohlížeč nepodporuje GPS.');
+        return;
+    }
+
+    document.getElementById('gpsStatus').textContent = '● HLEDÁM GPS...';
+
+    navigator.geolocation.getCurrentPosition(
+
+        function(position) {
+
+            const lat = position.coords.latitude;
+            const lng = position.coords.longitude;
+
+            mapa.setView([lat, lng], 17);
+
+            if (gpsMarker) {
+                mapa.removeLayer(gpsMarker);
+            }
+
+            gpsMarker = L.circleMarker([lat, lng], {
+                radius: 9,
+                color: '#ffffff',
+                fillColor: '#e58b32',
+                fillOpacity: 1,
+                weight: 3
+            }).addTo(mapa);
+
+            gpsMarker.bindPopup('MOJE AKTUÁLNÍ POLOHA');
+
+            document.getElementById('coordinates').textContent =
+                lat.toFixed(6) + ', ' + lng.toFixed(6);
+
+            document.getElementById('gpsStatus').textContent = '● GPS AKTIVNÍ';
+
+        },
+
+        function() {
+            document.getElementById('gpsStatus').textContent = '● GPS NEDOSTUPNÍ';
+            alert('Nepodařilo se získat polohu. Zkontroluj oprávnění GPS.');
+        },
+
+        {
+            enableHighAccuracy: true,
+            timeout: 15000
+        }
+
+    );
+}
+
+// NAVIGACE MEZI SEKCE
+
+function otevritSekci(sekce, tlacitko) {
+
+    document.querySelectorAll('.nav-btn').forEach(btn => {
+        btn.classList.remove('active');
+    });
+
+    tlacitko.classList.add('active');
+
+    const panel = document.getElementById('sectionPanel');
+
+    if (sekce === 'mapa') {
+        panel.style.display = 'none';
+        setTimeout(() => mapa.invalidateSize(), 100);
+        return;
+    }
+
+    panel.style.display = 'block';
+
+    const obsah = {
+        nalezy: {
+            title: '🎯 NÁLEZY',
+            description: 'Evidence všech tvých detektorářských nálezů.',
+            content: 'Zde vytvoříme databázi nálezů s fotografiemi, popisy a souřadnicemi.'
+        },
+        teren: {
+            title: '🧭 TERÉN',
+            description: 'Vybavení a práce přímo v terénu.',
+            content: 'Zde připravíme ukládání zajímavých míst, tras a terénních poznámek.'
+        },
+        archiv: {
+            title: '🗄️ ARCHIV',
+            description: 'Historie a přehled tvých výprav.',
+            content: 'Zde bude kompletní archiv nálezů a vyhledávání.'
+        },
+        nastaveni: {
+            title: '⚙️ NASTAVENÍ',
+            description: 'Nastavení aplikace a správa dat.',
+            content: 'Zde vytvoříme zálohování, obnovu dat a další nastavení.'
+        }
+    };
+
+    const data = obsah[sekce];
+
+    document.getElementById('sectionTitle').textContent = data.title;
+    document.getElementById('sectionDescription').textContent = data.description;
+
+    document.getElementById('sectionContent').innerHTML =
+        '<div class="section-card"><strong>' + data.title +
+        '</strong><small>' + data.content + '</small></div>';
+}
+
+</script>
+
+</body>
+</html>
